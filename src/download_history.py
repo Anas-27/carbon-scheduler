@@ -32,7 +32,8 @@ RAW = ROOT / "data" / "raw"
 CACHE = RAW / "cache"
 CI_BASE = "https://api.carbonintensity.org.uk"
 HEADERS = {"Accept": "application/json", "User-Agent": "carbon-scheduler-dissertation"}
-CHUNK_DAYS = 14  # the API's maximum range per request
+CHUNK_DAYS = 14  # the API's maximum range per request (national endpoint)
+REGIONAL_CHUNK_DAYS = 7  # the regional endpoint rejects 14-day ranges
 
 # Rough centre of each region, used to fetch matching weather forecasts.
 # Add offshore wind sites later if SHAP shows wind matters most.
@@ -89,6 +90,8 @@ def cached_json(name, url, params=None):
     if path.exists():
         return json.loads(path.read_text())
     data = get_json(url, params)
+    if data is None:
+        return None  # don't cache failures, so a re-run tries again
     path.write_text(json.dumps(data))
     time.sleep(0.5)  # be polite to the API
     return data
@@ -118,8 +121,12 @@ def download_national(start, end):
 
 def download_regional(start, end):
     rows, mix = [], []
-    for a, b in chunks(start, end):
-        js = cached_json(f"regional_{a:%Y%m%d}", f"{CI_BASE}/regional/intensity/{iso(a)}/{iso(b)}")
+    failed = []
+    # The regional endpoint rejects 14-day ranges (HTTP 400), so use 7-day chunks.
+    for a, b in chunks(start, end, days=REGIONAL_CHUNK_DAYS):
+        js = cached_json(f"regional7_{a:%Y%m%d}", f"{CI_BASE}/regional/intensity/{iso(a)}/{iso(b)}")
+        if js is None:
+            failed.append(f"{a:%Y-%m-%d}")
         for p in (js or {}).get("data", []):
             for reg in p.get("regions", []):
                 rows.append({
@@ -145,6 +152,9 @@ def download_regional(start, end):
            .reset_index())
     m.to_parquet(RAW / "regional_genmix.parquet", index=False)
     print(f"saved regional_intensity.parquet ({len(df)} rows) and regional_genmix.parquet")
+    if failed:
+        print(f"WARNING: {len(failed)} chunks failed (starting {', '.join(failed[:5])}...). "
+              "Run the same command again to retry them.")
 
 
 # ---------- NESO Data Portal ----------
