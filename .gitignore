@@ -1,0 +1,14 @@
+# Historical downloads are large and can be re-created with src/download_history.py
+data/raw/*
+!data/raw/.gitkeep
+
+# The forecast archive IS committed (it can't be re-downloaded later)
+!data/neso_forecasts/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+.DS_Store
